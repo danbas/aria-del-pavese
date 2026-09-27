@@ -53,7 +53,7 @@
   const stById = Object.fromEntries(STATIONS.map((s) => [s.id, s]));
 
   // ---------- state ----------
-  const state = { day: MAX_DAY, visible: new Set(STATIONS.map((s) => s.id)), sel: null, pol: null, per: 'week', osm: false };
+  const state = { day: MAX_DAY, visible: new Set(STATIONS.map((s) => s.id)), sel: null, pol: null, per: 'week', osm: false, theme: 'auto' };
   try {
     const saved = JSON.parse(localStorage.getItem('aria-pv') || 'null');
     if (saved) {
@@ -63,10 +63,28 @@
       if (saved.per) state.per = saved.per;
       if (saved.pol) state.pol = saved.pol;
       if (typeof saved.osm === 'boolean') state.osm = saved.osm;
+      if (saved.theme === 'light' || saved.theme === 'dark' || saved.theme === 'auto') state.theme = saved.theme;
     }
   } catch (e) { /* storage unavailable */ }
   if (!state.sel) state.sel = STATIONS.find((s) => s.name.startsWith('Pavia p.zza'))?.id || STATIONS[0].id;
-  function persist() { try { localStorage.setItem('aria-pv', JSON.stringify({ day: state.day, visible: [...state.visible], sel: state.sel, per: state.per, pol: state.pol, osm: state.osm })); } catch (e) { /* ignore */ } }
+  function persist() { try { localStorage.setItem('aria-pv', JSON.stringify({ day: state.day, visible: [...state.visible], sel: state.sel, per: state.per, pol: state.pol, osm: state.osm, theme: state.theme })); } catch (e) { /* ignore */ } }
+
+  // ---------- tema ----------
+  // Tre stati: 'auto' lascia decidere al sistema (nessun attributo, vale il media query del CSS), 'light' e
+  // 'dark' lo forzano via data-theme sull'elemento radice. Il ridisegno di mappa e grafico non serve farlo
+  // qui: un MutationObserver in fondo al file osserva data-theme e richiama render() a ogni cambio.
+  const themeButtons = document.querySelectorAll('.theme-seg button');
+  function applyTheme() {
+    if (state.theme === 'auto') delete document.documentElement.dataset.theme;
+    else document.documentElement.dataset.theme = state.theme;
+    themeButtons.forEach((b) => b.setAttribute('aria-pressed', b.dataset.theme === state.theme));
+  }
+  themeButtons.forEach((b) => b.addEventListener('click', () => {
+    state.theme = b.dataset.theme;
+    applyTheme();
+    persist();
+    render();   // se l'attributo non cambia (es. 'auto' già attivo) l'observer non scatta
+  }));
 
   // ---------- per-station day summary ----------
   function stationDay(st, day) {
@@ -349,7 +367,9 @@
 
   // ---------- chart ----------
   let chart = null;
-  const perButtons = document.querySelectorAll('.seg button');
+  // selettore ancorato al gruppo del periodo: '.seg button' prenderebbe anche gli altri controlli
+  // che riusano lo stile (per esempio la scelta del tema nell'intestazione)
+  const perButtons = document.querySelectorAll('#per-seg button');
   perButtons.forEach((b) => b.addEventListener('click', () => { state.per = b.dataset.per; render(); }));
   function periodDays(day, per) {
     const d = toDate(day);
@@ -760,6 +780,7 @@
   buildList();
   osmBox.checked = state.osm;
   syncOsm();
+  applyTheme();
   render();
   const mq = matchMedia('(prefers-color-scheme: dark)');
   mq.addEventListener('change', render);
